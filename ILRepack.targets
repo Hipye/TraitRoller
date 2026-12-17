@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    显式合并白名单：只把 PLib 合进 mod 程序集。
+    本文件存在时，ILRepack.Lib.MSBuild.Task 自带的"合并输出目录全部 dll"目标会自动失效。
+    LibraryPath 必须包含游戏 Managed 目录，否则解析 netstandard 2.1 会失败。
+  -->
+  <Target Name="ILRepackMod" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <ModMergeInput Include="$(TargetPath)" />
+      <ModMergeInput Include="$(PkgPLib)\lib\netstandard2.1\PLib.dll" />
+    </ItemGroup>
+
+    <ILRepack
+        Parallel="true"
+        DebugInfo="true"
+        Internalize="false"
+        AllowDuplicateResources="false"
+        TargetKind="SameAsPrimaryAssembly"
+        LibraryPath="$(ManagedFolder);$(TargetDir)"
+        InputAssemblies="@(ModMergeInput)"
+        OutputFile="$(TargetPath)" />
+  </Target>
+</Project>
