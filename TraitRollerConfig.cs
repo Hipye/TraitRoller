@@ -5,6 +5,16 @@ using Newtonsoft.Json;
 
 namespace TraitRoller
 {
+    /// <summary>完整设置坐标方案</summary>
+    public sealed class CoordinateScheme
+    {
+        [JsonProperty("name")]
+        public string Name { get; set; }
+
+        [JsonProperty("coordinate")]
+        public string Coordinate { get; set; }
+    }
+
     public sealed class WorldRuleConfig
     {
         [JsonProperty("worldPath")]
@@ -18,6 +28,18 @@ namespace TraitRoller
 
         [JsonProperty("traits")]
         public List<string> Traits { get; set; } = new List<string>();
+
+        /// <summary>0=精确，1=子集，2=数量范围</summary>
+        [JsonProperty("matchMode")]
+        public int MatchMode { get; set; } = 0;
+
+        /// <summary>数量范围模式：最少特质数</summary>
+        [JsonProperty("minCount")]
+        public int MinCount { get; set; } = 0;
+
+        /// <summary>数量范围模式：最多特质数</summary>
+        [JsonProperty("maxCount")]
+        public int MaxCount { get; set; } = 5;
     }
 
     public sealed class TraitRollerConfig
@@ -27,6 +49,19 @@ namespace TraitRoller
 
         [JsonProperty("storyTraits")]
         public List<string> StoryTraits { get; set; } = new List<string>();
+
+        /// <summary>0=精确匹配，1=仅禁止</summary>
+        [JsonProperty("storyMode")]
+        public int StoryMode { get; set; } = 0;
+
+        [JsonProperty("storyForbiddenTraits")]
+        public List<string> StoryForbiddenTraits { get; set; } = new List<string>();
+
+        [JsonProperty("seedFavorites")]
+        public List<int> SeedFavorites { get; set; } = new List<int>();
+
+        [JsonProperty("coordinateSchemes")]
+        public List<CoordinateScheme> CoordinateSchemes { get; set; } = new List<CoordinateScheme>();
 
         [JsonProperty("worldRules")]
         public List<WorldRuleConfig> WorldRules { get; set; } = new List<WorldRuleConfig>();
@@ -87,6 +122,9 @@ namespace TraitRoller
                     {
                         loaded.WorldRules = loaded.WorldRules ?? new List<WorldRuleConfig>();
                         loaded.StoryTraits = loaded.StoryTraits ?? new List<string>();
+                        loaded.StoryForbiddenTraits = loaded.StoryForbiddenTraits ?? new List<string>();
+                        loaded.SeedFavorites = loaded.SeedFavorites ?? new List<int>();
+                        loaded.CoordinateSchemes = loaded.CoordinateSchemes ?? new List<CoordinateScheme>();
                         for (int i = 0; i < loaded.WorldRules.Count; i++)
                         {
                             loaded.WorldRules[i].Traits = loaded.WorldRules[i].Traits ?? new List<string>();
@@ -98,7 +136,7 @@ namespace TraitRoller
             }
             catch (Exception e)
             {
-                UnityEngine.Debug.LogWarning("[TraitRoller] 读取 config.json 失败，使用默认配置: " + e.Message);
+                UnityEngine.Debug.LogWarning("[TraitRoller] failed to read config.json; using defaults: " + e.Message);
             }
             Current = CreateDefault();
             Save();
@@ -112,7 +150,7 @@ namespace TraitRoller
             }
             catch (Exception e)
             {
-                UnityEngine.Debug.LogWarning("[TraitRoller] 保存 config.json 失败: " + e.Message);
+                UnityEngine.Debug.LogWarning("[TraitRoller] failed to save config.json: " + e.Message);
             }
         }
 

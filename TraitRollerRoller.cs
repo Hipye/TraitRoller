@@ -27,6 +27,9 @@ namespace TraitRoller
             public string WorldPath;
             public bool Force;
             public HashSet<string> Traits;
+            public int MatchMode;
+            public int MinCount;
+            public int MaxCount;
         }
 
         private void OnDestroy()
@@ -55,7 +58,7 @@ namespace TraitRoller
             StopAllCoroutines();
             IsRolling = false;
             SetRollButtonText("筛选Roll");
-            UnityEngine.Debug.Log("[TraitRoller] 已停止筛选");
+            UnityEngine.Debug.Log("[TraitRoller] trait filter stopped");
         }
 
         private void StartRoll()
@@ -65,13 +68,13 @@ namespace TraitRoller
             if (layout == null)
             {
                 SetRollButtonText("筛选Roll");
-                UnityEngine.Debug.LogWarning("[TraitRoller] 无法获取当前星群");
+                UnityEngine.Debug.LogWarning("[TraitRoller] cannot get current cluster");
                 return;
             }
             if (layout.fixedCoordinate != -1)
             {
                 SetRollButtonText("筛选Roll");
-                UnityEngine.Debug.LogWarning("[TraitRoller] 固定坐标星群无法筛选种子");
+                UnityEngine.Debug.LogWarning("[TraitRoller] fixed-coordinate cluster cannot filter seeds");
                 return;
             }
             IsRolling = true;
@@ -103,11 +106,15 @@ namespace TraitRoller
                 {
                     WorldPath = rule.WorldPath,
                     Force = rule.Force,
-                    Traits = new HashSet<string>(TraitRollerRuntime.FilterValidTraits(ruleWorld, rule.Traits))
+                    Traits = new HashSet<string>(TraitRollerRuntime.FilterValidTraits(ruleWorld, rule.Traits)),
+                    MatchMode = rule.MatchMode,
+                    MinCount = rule.MinCount,
+                    MaxCount = rule.MaxCount
                 });
             }
 
             HashSet<string> storyTarget = null;
+            HashSet<string> storyForbidden = null;
             if (config.StoryFilterEnabled)
             {
                 storyTarget = new HashSet<string>();
@@ -116,6 +123,14 @@ namespace TraitRoller
                     for (int i = 0; i < config.StoryTraits.Count; i++)
                     {
                         storyTarget.Add(config.StoryTraits[i]);
+                    }
+                }
+                if (config.StoryMode == 1 && config.StoryForbiddenTraits != null)
+                {
+                    storyForbidden = new HashSet<string>();
+                    for (int i = 0; i < config.StoryForbiddenTraits.Count; i++)
+                    {
+                        storyForbidden.Add(config.StoryForbiddenTraits[i]);
                     }
                 }
             }
@@ -173,12 +188,12 @@ namespace TraitRoller
 
             if (winner != 0 && IsRolling)
             {
-                ApplyResult(cgs, winner, storyTarget);
-                UnityEngine.Debug.Log("[TraitRoller] 筛选成功：seed=" + winner + "，尝试 " + tried + " 个种子");
+                ApplyResult(cgs, winner, storyTarget, storyForbidden);
+                UnityEngine.Debug.Log("[TraitRoller] filter succeeded: seed=" + winner + ", tried=" + tried + " seeds");
             }
             else if (IsRolling)
             {
-                UnityEngine.Debug.LogWarning("[TraitRoller] 筛选结束：尝试 " + tried + " 个种子仍未找到满足条件的种子");
+                UnityEngine.Debug.LogWarning("[TraitRoller] filter ended: tried " + tried + " seeds, no match found");
             }
 
             IsRolling = false;
@@ -234,7 +249,7 @@ namespace TraitRoller
                         continue;
                     }
                     List<string> natural = GetNaturalTraits(seed + j, world);
-                    if (SetEquals(natural, rule.Traits))
+                    if (MatchesTraits(natural, rule))
                     {
                         matched = true;
                         break;
@@ -262,6 +277,42 @@ namespace TraitRoller
             }
         }
 
+        private static bool MatchesTraits(List<string> natural, RuleEval rule)
+        {
+            if (natural == null)
+            {
+                natural = new List<string>();
+            }
+            if (rule.MatchMode == 1)
+            {
+                // 子集匹配：规则特质全部出现在自然特质中（允许自然特质有额外项）
+                if (rule.Traits.Count == 0)
+                {
+                    // 规则为空时，退化为要求自然集合为空（等价无特质）
+                    return natural.Count == 0;
+                }
+                if (natural.Count < rule.Traits.Count)
+                {
+                    return false;
+                }
+                foreach (string expected in rule.Traits)
+                {
+                    if (!natural.Contains(expected))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (rule.MatchMode == 2)
+            {
+                // 数量范围：只看特质数量，忽略具体内容
+                return natural.Count >= rule.MinCount && natural.Count <= rule.MaxCount;
+            }
+            // 0=精确匹配
+            return SetEquals(natural, rule.Traits);
+        }
+
         private static bool SetEquals(List<string> traits, HashSet<string> expected)
         {
             if (traits == null)
@@ -282,7 +333,7 @@ namespace TraitRoller
             return true;
         }
 
-        private void ApplyResult(CustomGameSettings cgs, int seed, HashSet<string> storyTarget)
+        private void ApplyResult(CustomGameSettings cgs, int seed, HashSet<string> storyTarget, HashSet<string> storyForbidden)
         {
             suppressRefreshCancel = true;
             try
@@ -292,11 +343,29 @@ namespace TraitRoller
 
                 if (storyTarget != null && Db.Get() != null && Db.Get().Stories != null)
                 {
+                    bool forbidMode = TraitRollerConfigStore.Current.StoryMode == 1;
                     foreach (var story in Db.Get().Stories.resources)
                     {
                         SettingConfig storyConfig;
-                        if (cgs.StorySettings != null && cgs.StorySettings.TryGetValue(story.Id, out storyConfig))
+                        if (cgs.StorySettings == null || !cgs.StorySettings.TryGetValue(story.Id, out storyConfig))
                         {
+                            continue;
+                        }
+                        if (forbidMode)
+                        {
+                            // 仅禁止模式：只显式设置保证/禁止两项，其余故事保持原状不覆盖
+                            if (storyTarget.Contains(story.Id))
+                            {
+                                cgs.SetStorySetting(storyConfig, true);
+                            }
+                            else if (storyForbidden != null && storyForbidden.Contains(story.Id))
+                            {
+                                cgs.SetStorySetting(storyConfig, false);
+                            }
+                        }
+                        else
+                        {
+                            // 精确模式：选中=保证，未选中=禁止
                             cgs.SetStorySetting(storyConfig, storyTarget.Contains(story.Id));
                         }
                     }
